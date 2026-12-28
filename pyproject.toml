@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cano-optimizer"
+version = "1.0.0"
+description = "Cross-Layer Adaptive Neural Operator (CANO) for AdamW and Muon"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+dependencies = ["torch>=2.2", "numpy>=1.24"]
+
+[project.optional-dependencies]
+vision = ["torchvision>=0.17"]
+llm = ["transformers>=4.51,<5"]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["cano", "cano.*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
