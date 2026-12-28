@@ -130,6 +130,21 @@ python -m cano.dedicated --opt-mode muon --ablation-mode full --out-dir ./checkp
 python -m cano.conv --opt-mode muon --out-dir ./checkpoints_out --vision-root ./data
 ```
 
+## Citation
+
+If you find CANO useful in your research, please cite our paper (preprint / arXiv / DOI: *Coming soon*):
+
+```bibtex
+@article{gao2026cano,
+  title   = {Cross-Layer Adaptive Neural Operator},
+  author  = {Gao, Ben and Liang, Feng and Li, Yanchao and Zhang, Situo and Cheng, Yifei and Su, Zhixuan and Xie, Jiaqing and Wan, Haiyuan and Li, Yuqiang and Qi, Biqing and Wang, Shijie},
+  year    = {2026},
+  journal = {Preprint (Coming soon)},
+  doi     = {Coming soon},
+  url     = {https://github.com/flyben97/CANO}
+}
+```
+
 ## License
 
 This project is released under the [MIT License](LICENSE).
