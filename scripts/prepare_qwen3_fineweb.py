@@ -73,7 +73,7 @@ def convert_file(src_npy: str, dst_npy: str, gpt2_dir: str, qwen3_dir: str, seq_
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gpt2-dir", default="data/lm/gpt2")
-    ap.add_argument("--qwen3-dir", default="/mnt/shared-storage-user/marti/liukaifeng/model/Qwen3-0.6B")
+    ap.add_argument("--qwen3-dir", default="Qwen/Qwen3-0.6B")
     ap.add_argument("--src-train", required=True)
     ap.add_argument("--src-val", required=True)
     ap.add_argument("--dst-train", required=True)

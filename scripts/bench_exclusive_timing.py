@@ -1,8 +1,8 @@
-"""Exclusive-GPU Isolated Step-Latency Micro-Benchmark for ICML 2027 Audit.
+"""Exclusive-GPU Isolated Step-Latency Micro-Benchmark for CANO.
 
-Eliminates shared-node timing jitter (e.g. negative overhead artifacts like -4.51%) by
-running warmup + timed steps back-to-back on a single isolated H200 GPU with explicit
-`torch.cuda.synchronize()` barriers per step and reporting mean ± std ms/step & % overhead.
+Eliminates shared-node timing jitter by running warmup + timed steps back-to-back on an
+isolated GPU with explicit `torch.cuda.synchronize()` barriers per step and reporting
+mean +/- std ms/step, median, p95, and peak VRAM.
 """
 from __future__ import annotations
 
@@ -12,16 +12,20 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 from typing import Dict, List
 
 import numpy as np
 import torch
 
-from .eval_all_v6_suite import set_seed
-from .modern_models import build_llama3
-from .train_v7_dedicated import CanoV7DedicatedOperator, DedicatedCanoV7Optimizer
-from .v6_spectral import partition_v6_params
-from .v61_bench import FastBatchedV61Muon
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from cano.dedicated import CanoOperator, CanoOptimizer
+from cano.modern_models import build_llama3
+from cano.spectral import partition_params
+from cano.utils import FastBatchedMuon, set_seed
 
 
 def build_arch(arch: str, seq_len: int, device: torch.device):
@@ -62,17 +66,24 @@ def time_arm(arch: str, arm: str, args, device: torch.device) -> Dict:
                 continue
             seen.add(id(p))
             (decay if p.ndim >= 2 else nodecay).append(p)
-        opt = torch.optim.AdamW([dict(params=decay, lr=lr, weight_decay=0.01), dict(params=nodecay, lr=lr, weight_decay=0.0)], betas=(0.9, 0.95), fused=True)
+        opt = torch.optim.AdamW(
+            [dict(params=decay, lr=lr, weight_decay=0.01), dict(params=nodecay, lr=lr, weight_decay=0.0)],
+            betas=(0.9, 0.95),
+            fused=(device.type == "cuda"),
+        )
     elif arm == "muon_bmm":
-        mn, ag = partition_v6_params(model, lr=lr, wd=0.01)
-        opt = FastBatchedV61Muon(mn, ag, lr=lr, weight_decay=0.01, device=device)
-    elif arm in ("v7_ded_adamw", "v7_ded_muon"):
-        ckpt_p = args.v7_ded_muon_ckpt if is_muon else args.v7_ded_adamw_ckpt
+        mn, ag = partition_params(model, lr=lr, wd=0.01)
+        opt = FastBatchedMuon(mn, ag, lr=lr, weight_decay=0.01, device=device)
+    elif arm in ("cano_adamw", "cano_muon"):
+        ckpt_p = args.muon_ckpt if is_muon else args.adamw_ckpt
         ck = torch.load(ckpt_p, map_location="cpu", weights_only=False)
-        op = CanoV7DedicatedOperator(**ck["op_kwargs"])
-        op.load_state_dict(ck["state_dict"])
+        op = CanoOperator(**ck["op_kwargs"])
+        op.load_state_dict(ck["state_dict"], strict=True)
         aux_b = (0.9, 0.999) if is_muon else (0.9, 0.95)
-        opt = DedicatedCanoV7Optimizer(model, op, lr=lr, weight_decay=0.01, has_qk_norm=has_qkn, refresh_every=50, beta2_floor=0.95, aux_betas=aux_b, device=device)
+        opt = CanoOptimizer(
+            model, op, lr=lr, weight_decay=0.01, has_qk_norm=has_qkn,
+            refresh_every=50, beta2_floor=0.95, aux_betas=aux_b, device=device,
+        )
     elif arm == "meta_adamw":
         ma_root = os.path.abspath(args.meta_adamw_repo)
         if ma_root not in sys.path:
@@ -89,9 +100,11 @@ def time_arm(arch: str, arm: str, args, device: torch.device) -> Dict:
     else:
         raise ValueError(arm)
 
-    # Pre-allocate deterministic input batches on GPU so data loading jitter is strictly zero
     g = torch.Generator(device=device).manual_seed(42)
-    fixed_batches = [torch.randint(0, vocab, (args.batch_size, args.seq_len), generator=g, device=device) for _ in range(args.grad_accum)]
+    fixed_batches = [
+        torch.randint(0, vocab, (args.batch_size, args.seq_len), generator=g, device=device)
+        for _ in range(args.grad_accum)
+    ]
 
     model.train()
     step_ms: List[float] = []
@@ -129,7 +142,7 @@ def time_arm(arch: str, arm: str, args, device: torch.device) -> Dict:
         peak_vram_gb=round(torch.cuda.max_memory_allocated(device) / 1e9, 2),
         gpu_name=torch.cuda.get_device_name(device),
     )
-    print(f"[TIMING {arch} | {arm:12s}] mean={res['mean_ms']:.2f}±{res['std_ms']:.2f}ms med={res['median_ms']:.2f}ms vram={res['peak_vram_gb']:.2f}GB", flush=True)
+    print(f"[TIMING {arch} | {arm:12s}] mean={res['mean_ms']:.2f}+/-{res['std_ms']:.2f}ms med={res['median_ms']:.2f}ms vram={res['peak_vram_gb']:.2f}GB", flush=True)
     del model, opt, fixed_batches
     gc.collect()
     torch.cuda.empty_cache()
@@ -140,7 +153,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-json", required=True)
     ap.add_argument("--archs", nargs="+", default=["qwen3_06b_official", "llama32_1b"])
-    ap.add_argument("--arms", nargs="+", default=["adamw", "v7_ded_adamw", "muon_bmm", "v7_ded_muon", "meta_adamw"])
+    ap.add_argument("--arms", nargs="+", default=["adamw", "cano_adamw", "muon_bmm", "cano_muon", "meta_adamw"])
     ap.add_argument("--warmup-steps", type=int, default=40)
     ap.add_argument("--timed-steps", type=int, default=200)
     ap.add_argument("--seq-len", type=int, default=512)
@@ -148,9 +161,9 @@ def main():
     ap.add_argument("--grad-accum", type=int, default=4)
     ap.add_argument("--adamw-lr", type=float, default=3e-4)
     ap.add_argument("--muon-lr", type=float, default=1e-3)
-    ap.add_argument("--v7-ded-adamw-ckpt", default="runs/icml_audit/v7_dedicated/cano_v7_ded_adamw_full.pt")
-    ap.add_argument("--v7-ded-muon-ckpt", default="runs/icml_audit/v7_dedicated/cano_v7_ded_muon_full.pt")
-    ap.add_argument("--meta-adamw-repo", default="data/ai4s_real_conv/MetaAdamW")
+    ap.add_argument("--adamw-ckpt", default=str(REPO_ROOT / "checkpoints/cano_adamw_full.pt"))
+    ap.add_argument("--muon-ckpt", default=str(REPO_ROOT / "checkpoints/cano_muon_full.pt"))
+    ap.add_argument("--meta-adamw-repo", default="MetaAdamW")
     args = ap.parse_args()
 
     device = torch.device("cuda")

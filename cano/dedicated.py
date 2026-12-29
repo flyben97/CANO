@@ -472,8 +472,6 @@ class CanoOptimizer:
             return
 
         lr, wd = self.muon_group["lr"], self.muon_group["weight_decay"]
-        self._step_idx += 1
-        t_step = self._step_idx
         G_stacks, has_all_flags = [], []
         for bkt in self.buckets:
             ps = bkt["params"]
@@ -488,13 +486,23 @@ class CanoOptimizer:
             else:
                 G_stacks.append(torch.stack([(p.grad.reshape(m_dim, n_dim) if p.grad is not None else torch.zeros((m_dim, n_dim), dtype=p.dtype, device=p.device)) for p in ps], dim=0))
 
+        # Guard BEFORE controller refresh so non-finite gradients never corrupt h_state or ctrl!
+        has_nonfinite_mat = any(G is not None and not bool(torch.isfinite(G).all().item()) for G in G_stacks)
+        has_nonfinite_aux = any(
+            p.grad is not None and not bool(torch.isfinite(p.grad).all().item())
+            for g in self.aux_opt.param_groups
+            for p in g["params"]
+        )
+        if has_nonfinite_mat or has_nonfinite_aux:
+            return
+
+        self._step_idx += 1
+        t_step = self._step_idx
         if do_refresh:
             self._refresh_muon(G_stacks, lr)
 
         for bkt, G_stack, has_all in zip(self.buckets, G_stacks, has_all_flags):
             if G_stack is None:
-                continue
-            if not bool(torch.isfinite(G_stack).all().item()):
                 continue
             ps = bkt["params"]
             m_dim, n_dim = bkt["shape"]

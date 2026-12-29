@@ -103,11 +103,19 @@ def test_optimizer_steps_all_12_checkpoints_and_nan_guard() -> None:
             loss.backward()
             opt.step()
             assert torch.isfinite(loss)
-        # Verify non-finite gradient injection leaves all weights finite
+        # Inject NaN specifically on a controller refresh step (step_idx == 4, refresh_every == 2)
         for p in model.parameters():
             p.grad = torch.full_like(p, float("nan"))
         opt.step()
         assert all(torch.isfinite(p).all() for p in model.parameters()), f"{alias} corrupted weights on NaN grad"
+        assert opt.h_state is not None and torch.isfinite(opt.h_state).all(), f"{alias} corrupted h_state on NaN grad"
+        # Verify one clean post-NaN step recovers cleanly
+        opt.zero_grad(set_to_none=True)
+        loss = model(torch.randn(4, 16)).pow(2).mean()
+        loss.backward()
+        opt.step()
+        assert all(torch.isfinite(p).all() for p in model.parameters()), f"{alias} failed recovery after NaN grad"
+        assert torch.isfinite(opt.h_state).all(), f"{alias} h_state non-finite after recovery"
 
     for alias in ("conv_adamw", "conv_muon"):
         model = ToyCNN()
