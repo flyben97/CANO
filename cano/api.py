@@ -16,9 +16,13 @@ CHECKPOINT_REGISTRY: Dict[str, str] = {
     "adamw": "cano_adamw_full.pt",
     "muon": "cano_muon_full.pt",
     "gru": "cano_adamw_gru.pt",
+    "adamw_mat_only": "cano_adamw_mat_only.pt",
     "aux_only": "cano_adamw_aux_only.pt",
     "center_only": "cano_adamw_center_only.pt",
     "indep_gru": "cano_adamw_indep_gru.pt",
+    "muon_gru": "cano_muon_gru.pt",
+    "muon_mat_only": "cano_muon_mat_only.pt",
+    "muon_aux_only": "cano_muon_aux_only.pt",
     "conv_adamw": "cano_conv_adamw.pt",
     "conv_muon": "cano_conv_muon.pt",
 }

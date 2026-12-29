@@ -1,4 +1,4 @@
-"""Unit tests verifying strict loading and runtime behavior of all bundled CANO controllers."""
+"""Unit tests verifying strict loading and runtime behavior of all 12 bundled CANO controllers."""
 from __future__ import annotations
 
 import hashlib
@@ -47,6 +47,7 @@ class ToyCNN(nn.Module):
 
 def test_all_checkpoints_exist_and_load_strictly() -> None:
     ckpts = list_checkpoints()
+    assert len(ckpts) == 12
     assert set(ckpts.keys()) == set(CHECKPOINT_REGISTRY.keys())
     sha_file = Path(__file__).resolve().parent.parent / "checkpoints" / "SHA256SUMS.txt"
     expected = {}
@@ -63,17 +64,21 @@ def test_all_checkpoints_exist_and_load_strictly() -> None:
         assert not any(p.requires_grad for p in op.parameters())
 
 
-def test_zero_sum_log_rate_conservation() -> None:
-    for alias in ("adamw", "muon", "gru"):
+def test_zero_sum_log_rate_conservation_and_ablation_masks() -> None:
+    toks = torch.randn(6, 18)
+    for alias in ("adamw", "muon", "gru", "adamw_mat_only", "muon_gru", "muon_mat_only", "aux_only", "muon_aux_only"):
         op = load_operator(alias, device="cpu")
-        toks = torch.randn(6, 18)
-        ctrl, _, _ = op(toks, None)
+        ctrl, aux, _ = op(toks, None)
         geo_mean = ctrl[:, 0].log().mean().exp().item()
         assert abs(geo_mean - 1.0) < 1e-5, f"{alias} violated geometric-mean=1: {geo_mean}"
+        if "mat_only" in alias:
+            assert torch.allclose(aux, torch.ones_like(aux)), f"{alias} did not freeze aux to 1.0"
+        if "aux_only" in alias:
+            assert torch.allclose(ctrl[:, 0], torch.ones_like(ctrl[:, 0])), f"{alias} did not freeze lr_mult to 1.0"
 
 
 def test_optimizer_steps_dedicated_and_conv() -> None:
-    for alias in ("adamw", "muon", "gru"):
+    for alias in ("adamw", "muon", "gru", "adamw_mat_only", "muon_gru", "muon_mat_only", "muon_aux_only"):
         model = ToyMLP()
         opt = make_optimizer(model, checkpoint=alias, lr=1e-3, refresh_every=2, device="cpu")
         for _ in range(4):

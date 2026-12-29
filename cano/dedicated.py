@@ -57,14 +57,14 @@ class CanoOperator(nn.Module):
     ):
         super().__init__()
         assert opt_mode in ("adamw", "muon")
-        assert ablation_mode in ("full", "gru", "indep_gru", "center_only", "aux_only")
+        assert ablation_mode in ("full", "gru", "indep_gru", "center_only", "aux_only", "mat_only")
         self.opt_mode = opt_mode
         self.token_dim = token_dim
         self.d_model = d_model
         self.n_heads = n_heads
         self.n_layers = n_layers
         self.ablation_mode = ablation_mode
-        self.use_cross_layer_attn = bool(use_cross_layer_attn) and (ablation_mode == "full")
+        self.use_cross_layer_attn = bool(use_cross_layer_attn) and (ablation_mode in ("full", "mat_only"))
 
         self.in_norm = nn.LayerNorm(token_dim)
         self.in_proj = nn.Linear(token_dim, d_model)
@@ -160,7 +160,7 @@ class CanoOperator(nn.Module):
                 0.95 + 0.50 * torch.sigmoid(a_raw[0]),             # embed [0.95, 1.45] (no throttling!)
                 0.80 + 0.55 * torch.sigmoid(a_raw[1]),             # norm  [0.80, 1.35]
             ], dim=0)
-            if ab_mode in ("indep_gru", "center_only"):
+            if ab_mode in ("indep_gru", "center_only", "mat_only"):
                 aux_mult = torch.ones_like(aux_mult)
             if ab_mode == "aux_only":
                 lr_mult = torch.ones_like(lr_mult)
@@ -184,7 +184,7 @@ class CanoOperator(nn.Module):
             torch.exp(0.60 * torch.tanh(a_raw[0])),                # embed [0.55, 1.82]
             torch.exp(0.40 * torch.tanh(a_raw[1])),                # norm  [0.67, 1.49]
         ], dim=0)
-        if ab_mode in ("indep_gru", "center_only"):
+        if ab_mode in ("indep_gru", "center_only", "mat_only"):
             aux_mult = torch.ones_like(aux_mult)
         if ab_mode == "aux_only":
             # Strictly freeze ALL 2D matrix hyperparameters at pure AdamW(beta1=0.90, beta2=0.95, lr=1.0, wd=1.0)!
@@ -711,7 +711,7 @@ def train_dedicated(args):
         d_model=48,
         n_heads=4,
         n_layers=2,
-        use_cross_layer_attn=(ab_mode == "full"),
+        use_cross_layer_attn=(ab_mode in ("full", "mat_only")),
         ablation_mode=ab_mode,
     )
     op = CanoOperator(**op_kwargs)
@@ -824,7 +824,7 @@ def main():
     ap.add_argument("--wiki-val", required=True)
     ap.add_argument("--vision-root", default="")
     ap.add_argument("--gru-only", action="store_true")
-    ap.add_argument("--ablation-mode", choices=["full", "gru", "indep_gru", "center_only", "aux_only"], default="full")
+    ap.add_argument("--ablation-mode", choices=["full", "gru", "indep_gru", "center_only", "aux_only", "mat_only"], default="full")
     ap.add_argument("--gens", type=int, default=35)
     ap.add_argument("--n-pairs", type=int, default=5)
     ap.add_argument("--sigma", type=float, default=0.035)
