@@ -1,4 +1,4 @@
-"""Unit tests verifying strict loading and runtime behavior of all 12 bundled CANO controllers."""
+"""Unit tests verifying strict loading, conservation, masks, NaN safety, and steps for all 12 bundled CANO controllers."""
 from __future__ import annotations
 
 import hashlib
@@ -66,19 +66,35 @@ def test_all_checkpoints_exist_and_load_strictly() -> None:
 
 def test_zero_sum_log_rate_conservation_and_ablation_masks() -> None:
     toks = torch.randn(6, 18)
-    for alias in ("adamw", "muon", "gru", "adamw_mat_only", "muon_gru", "muon_mat_only", "aux_only", "muon_aux_only"):
+    centred = (
+        "adamw", "muon", "gru", "adamw_mat_only", "center_only",
+        "muon_gru", "muon_mat_only", "aux_only", "muon_aux_only",
+    )
+    for alias in centred:
         op = load_operator(alias, device="cpu")
         ctrl, aux, _ = op(toks, None)
         geo_mean = ctrl[:, 0].log().mean().exp().item()
         assert abs(geo_mean - 1.0) < 1e-5, f"{alias} violated geometric-mean=1: {geo_mean}"
-        if "mat_only" in alias:
+        if "mat_only" in alias or alias == "center_only":
             assert torch.allclose(aux, torch.ones_like(aux)), f"{alias} did not freeze aux to 1.0"
-        if "aux_only" in alias:
-            assert torch.allclose(ctrl[:, 0], torch.ones_like(ctrl[:, 0])), f"{alias} did not freeze lr_mult to 1.0"
+        if alias == "aux_only":
+            assert torch.allclose(ctrl[:, 0], torch.ones_like(ctrl[:, 0]))
+            assert torch.allclose(ctrl[:, 1], torch.full_like(ctrl[:, 1], 0.90))
+            assert torch.allclose(ctrl[:, 2], torch.full_like(ctrl[:, 2], 0.95))
+            assert torch.allclose(ctrl[:, 3], torch.ones_like(ctrl[:, 3]))
+        if alias == "muon_aux_only":
+            assert torch.allclose(ctrl[:, 0], torch.ones_like(ctrl[:, 0]))
+            assert torch.allclose(ctrl[:, 1], torch.full_like(ctrl[:, 1], 0.95))
+            assert torch.allclose(ctrl[:, 2], torch.zeros_like(ctrl[:, 2]))
+            assert torch.allclose(ctrl[:, 3], torch.ones_like(ctrl[:, 3]))
 
 
-def test_optimizer_steps_dedicated_and_conv() -> None:
-    for alias in ("adamw", "muon", "gru", "adamw_mat_only", "muon_gru", "muon_mat_only", "muon_aux_only"):
+def test_optimizer_steps_all_12_checkpoints_and_nan_guard() -> None:
+    dedicated = (
+        "adamw", "muon", "gru", "adamw_mat_only", "aux_only",
+        "center_only", "indep_gru", "muon_gru", "muon_mat_only", "muon_aux_only",
+    )
+    for alias in dedicated:
         model = ToyMLP()
         opt = make_optimizer(model, checkpoint=alias, lr=1e-3, refresh_every=2, device="cpu")
         for _ in range(4):
@@ -87,6 +103,11 @@ def test_optimizer_steps_dedicated_and_conv() -> None:
             loss.backward()
             opt.step()
             assert torch.isfinite(loss)
+        # Verify non-finite gradient injection leaves all weights finite
+        for p in model.parameters():
+            p.grad = torch.full_like(p, float("nan"))
+        opt.step()
+        assert all(torch.isfinite(p).all() for p in model.parameters()), f"{alias} corrupted weights on NaN grad"
 
     for alias in ("conv_adamw", "conv_muon"):
         model = ToyCNN()

@@ -4,9 +4,8 @@ Key design properties:
   1. EXACT IDENTITY INITIALIZATION AT GEN 0:
      - `muon` mode starts EXACTLY at pure `FastBatchedMuon`: `tau=0.0`, `beta=0.95`,
        `lr_mult=1.0`, `wd_mult=1.0`, `aux_embed=1.0`, `aux_norm=1.0`, `aux_opt betas=(0.9, 0.999)`.
-     - `adamw` mode starts EXACTLY at pure `AdamW`: `beta1=0.90`, `beta2=0.95` (LM) / `0.999` (Vis),
-       `lr_mult=1.0`, `wd_mult=1.0`, `aux_embed=1.0`, `aux_norm=1.0`.
-     ES therefore starts from `eval_rel == 0.0000` and strictly ascends!
+     - `adamw` mode initializes at pure `AdamW` (`beta1=0.90`, `beta2=0.95` on LM / `beta2_floor=0.990`
+       on vision proxies vs. `0.999` baseline, `lr_mult=1.0`, `wd_mult=1.0`, `aux_embed=1.0`, `aux_norm=1.0`).
   2. REZERO / LAYERSCALE-GATED CROSS-LAYER SELF-ATTENTION:
      `z = h + tanh(attn_gate) * encoder(h)` (init `attn_gate=0.10`) prevents early random
      attention from washing out sharp per-layer depth/role differentiation while enabling
@@ -219,7 +218,7 @@ class CanoOptimizer:
         weight_decay: float = 0.01,
         has_qk_norm: bool = False,
         refresh_every: int = 50,
-        beta2_floor: float = 0.0,
+        beta2_floor: float = 0.95,
         aux_betas: Tuple[float, float] = (0.9, 0.999),
         device: torch.device = torch.device("cuda"),
     ):
@@ -464,6 +463,8 @@ class CanoOptimizer:
     def step(self):
         do_refresh = (self._step_idx == 0) or (self._step_idx % self.refresh_every == 0)
         if self.opt_mode == "adamw":
+            if any(p.grad is not None and not bool(torch.isfinite(p.grad).all().item()) for g in self.fused_opt.param_groups for p in g["params"]):
+                return
             if do_refresh:
                 self._refresh_adamw()
             self.fused_opt.step()
@@ -492,6 +493,8 @@ class CanoOptimizer:
 
         for bkt, G_stack, has_all in zip(self.buckets, G_stacks, has_all_flags):
             if G_stack is None:
+                continue
+            if not bool(torch.isfinite(G_stack).all().item()):
                 continue
             ps = bkt["params"]
             m_dim, n_dim = bkt["shape"]
@@ -541,6 +544,8 @@ class CanoOptimizer:
                         p.data.mul_(1.0 - lr * wd * float(wd_mult[idx_p].item()))
                     p.data.add_(X_scaled[idx_p].reshape(p.shape))
 
+        if any(p.grad is not None and not bool(torch.isfinite(p.grad).all().item()) for g in self.aux_opt.param_groups for p in g["params"]):
+            return
         saved_aux_lrs = [g["lr"] for g in self.aux_opt.param_groups]
         for g, alr in zip(self.aux_opt.param_groups, saved_aux_lrs):
             m_g = self.aux_lr_mults[0] if g.get("aux_kind", "norm") == "embed" else self.aux_lr_mults[1]

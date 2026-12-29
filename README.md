@@ -28,7 +28,8 @@ CANO/
 ├── checkpoints/           # All 12 pretrained CANO checkpoints (~2.6 MB total) + SHA256SUMS.txt
 ├── docs/                  # Architecture diagram
 ├── examples/              # Runnable PyTorch quickstart
-└── tests/                 # Unit tests for strict loading, SHA-256, conservation, masks, and steps
+├── scripts/               # Reference benchmark, exclusive H200 timing, dedup audit & data prep drivers
+└── tests/                 # Unit tests for strict loading, SHA-256, conservation, masks, NaN guard & all 12 steps
 ```
 
 ## Pretrained Checkpoints
@@ -52,7 +53,7 @@ All twelve pretrained CANO checkpoints are bundled under [`checkpoints/`](checkp
 
 ## Installation
 
-Requires Python 3.10+ and PyTorch 2.2+:
+Requires Python 3.9/3.10+ and PyTorch 2.2+ (paper benchmarks ran on NVIDIA H200 141 GB with PyTorch 2.6+/2.8+cu128, CUDA 12.x, FlashAttention/SDPA, `transformers` 4.x):
 
 ```bash
 git clone https://github.com/flyben97/CANO.git
