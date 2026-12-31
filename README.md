@@ -142,7 +142,7 @@ If you find CANO useful in your research, please cite our paper (preprint / arXi
 ```bibtex
 @article{gao2026cano,
   title   = {Cross-Layer Adaptive Neural Operator},
-  author  = {Gao, Ben and Liang, Feng and Li, Yanchao and Zhang, Situo and Cheng, Yifei and Su, Zhixuan and Xie, Jiaqing and Wan, Haiyuan and Li, Yuqiang and Qi, Biqing and Wang, Shijie},
+  author  = {Gao, Ben and Liang, Feng and Li, Yanchao and Zhang, Situo and Cheng, Yifei and Su, Zhixuan and Li, Penghui and Xie, Jiaqing and Wan, Haiyuan and Li, Yuqiang and Qi, Biqing and Wang, Shijie},
   year    = {2026},
   journal = {Preprint (Coming soon)},
   doi     = {Coming soon},
